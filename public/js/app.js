@@ -1,9 +1,9 @@
-import { TONES } from './js/constants.js';
-import * as S from './js/store.js';
-import { sampleYear } from './js/sample.js';
-import { episodeText, episodePng } from './js/share.js';
-import { makeBackup, readBackup } from './js/backup.js';
-import { dayKey, hhmm, fromKey, dayOfYear, monthName, at, nextCheckin, pad } from './js/dates.js';
+import { TONES } from './constants.js';
+import * as S from './store.js';
+import { sampleYear } from './sample.js';
+import { episodeText, episodePng } from './share.js';
+import { makeBackup, readBackup } from './backup.js';
+import { dayKey, hhmm, fromKey, dayOfYear, monthName, at, nextCheckin, pad } from './dates.js';
 
 const $ = (s) => document.querySelector(s);
 // All user text goes through textContent, never innerHTML.
