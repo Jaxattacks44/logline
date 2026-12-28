@@ -1,10 +1,52 @@
-LOGLINE
-
-WHAT’S HAPPENING?
-↵
-
-Load Sample Year
-LOGLINE · TALO LABS
-a side experiment in taking nothing too seriously
-
-Now Series Show Setup
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Logline · Talo Labs</title>
+<meta name="theme-color" content="#0B0D10">
+<meta name="description" content="Tiny check-ins, turned into your own TV show.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Logline">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" sizes="180x180" href="/icon-v2.png">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div class="top"><h1>LOGLINE</h1><span id="clock" class="mono"></span></div>
+  <div class="top"><span id="next" class="badge mono"></span></div>
+  <p id="banner" class="banner mono" hidden></p>
+</header>
+<main>
+  <form id="composer" autocomplete="off">
+    <label for="log">WHAT’S HAPPENING?</label>
+    <div class="inputrow">
+      <input id="log" maxlength="140" placeholder="eating leftover pasta" enterkeyhint="send">
+      <button aria-label="Log it">↵</button>
+    </div>
+  </form>
+  <div id="view"></div>
+</main>
+<footer>
+  <button id="demo" class="link">Load Sample Year</button>
+  <div class="mono">LOGLINE · TALO LABS</div>
+  <small>a side experiment in taking nothing too seriously</small>
+</footer>
+<div id="toast" role="status"></div>
+<div id="synth" class="mono" role="status" hidden><span id="synth-text"></span><i aria-hidden="true"></i></div>
+<div id="error" role="alert" hidden><span id="error-text"></span><button aria-label="Dismiss error">×</button></div>
+<nav>
+  <button data-view="now">Now</button>
+  <button data-view="series">Series</button>
+  <button data-view="show">Show</button>
+  <button data-view="setup">Setup</button>
+</nav>
+<script src="config.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
