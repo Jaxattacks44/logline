@@ -1,3 +1,4 @@
+import { env } from './env.js';
 // Local-first store. Each account (and guest, and demo) has its own namespace.
 const DEFAULTS = { display_name: '', cadence: '2h', drop: '19:00', tone: 'deadpan', notify: false };
 const empty = () => ({ logs: [], episodes: [], series: [], shows: [], deleted: [], dirty: {} });
@@ -19,6 +20,8 @@ export let demo = false;
 export let syncError = '';
 export let storageFull = false;
 let onChange = () => {};
+let markReady;
+export const ready = new Promise((done) => { markReady = done; }); // resolves once init has finished
 
 export const save = () => { if (!demo) storageFull = !write(`logline:data:${owner}`, data); };
 function load(id) { owner = id; data = { ...empty(), ...read(`logline:data:${id}`, {}) }; }
@@ -131,12 +134,12 @@ function adopt(session) {
 
 export async function init(change) {
   onChange = change;
-  const c = window.LOGLINE_CONFIG || {};
-  if (!c.supabaseUrl || !c.supabaseAnonKey) return;
+  if (!env.VITE_SUPABASE_URL || !env.VITE_SUPABASE_ANON_KEY) return markReady();
   try {
     const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm');
-    sb = createClient(c.supabaseUrl, c.supabaseAnonKey);
+    sb = createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_ANON_KEY);
     sb.auth.onAuthStateChange((_e, session) => setTimeout(() => adopt(session), 0));
     onChange();
   } catch { syncError = 'Could not reach the account service. Working offline.'; onChange(); }
+  markReady();
 }

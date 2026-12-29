@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>Push keys</title>
+<style>body{background:#0B0D10;color:#E8E6E1;font:16px/1.5 ui-monospace,Menlo,monospace;padding:20px;max-width:520px;margin:auto}button{font:inherit;padding:12px 16px;margin:6px 0 18px;border-radius:8px;border:1px solid #E8A33D;background:none;color:#E8A33D}textarea{width:100%;font:13px ui-monospace,Menlo,monospace;background:#101318;color:#E8E6E1;border:1px solid #232830;border-radius:8px;padding:10px;box-sizing:border-box}</style>
+<h1>Push keys</h1>
+<p>Made on this device and sent nowhere. Generate once, then paste both before closing this page. Never share the private key.</p>
+<button id="go">Generate keys</button>
+<div id="out" hidden>
+  <label>Public key<textarea id="pub" rows="3" readonly></textarea></label><button data-copy="pub">Copy public key</button>
+  <label>Private key<textarea id="key" rows="2" readonly></textarea></label><button data-copy="key">Copy private key</button>
+</div>
+<script>
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+document.getElementById('go').onclick = async (e) => {
+  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  document.getElementById('pub').value = b64(await crypto.subtle.exportKey('raw', pair.publicKey));
+  document.getElementById('key').value = (await crypto.subtle.exportKey('jwk', pair.privateKey)).d;
+  document.getElementById('out').hidden = false;
+  e.target.disabled = true;
+};
+for (const b of document.querySelectorAll('[data-copy]')) b.onclick = async () => { await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).value); b.textContent = 'Copied'; };
+</script>

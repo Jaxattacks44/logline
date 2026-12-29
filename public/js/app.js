@@ -1,6 +1,8 @@
 import { TONES } from './constants.js';
 import * as S from './store.js';
 import { sampleYear } from './sample.js';
+import { env } from './env.js';
+import { enablePush, disablePush, refreshPush } from './push.js';
 import { episodeText, episodePng } from './share.js';
 import { makeBackup, readBackup } from './backup.js';
 import { dayKey, hhmm, fromKey, dayOfYear, monthName, at, nextCheckin, pad } from './dates.js';
@@ -248,13 +250,27 @@ function viewShow() {
 function field(label, control) { return h('label', { class: 'field' }, h('span', {}, label), control); }
 const select = (value, options, onchange) => h('select', { onchange: (e) => onchange(e.target.value) }, options.map(([v, t]) => h('option', { value: v, selected: v === value }, t)));
 
+let pushBusy = false, pushNote = '';
 async function toggleNotify() {
-  if (S.settings.notify) { S.saveSettings({ notify: false }); return render(); }
-  if (!('Notification' in window)) return toast('On iPhone: Share › Add to Home Screen, then open it from there.');
-  const p = await Notification.requestPermission();
-  S.saveSettings({ notify: p === 'granted' });
-  if (p !== 'granted') toast('Notifications are blocked for this site.');
-  render();
+  if (pushBusy) return;
+  pushBusy = true; pushNote = '';
+  try {
+    if (S.settings.notify) { await disablePush(); S.saveSettings({ notify: false }); }
+    else { await enablePush(); S.saveSettings({ notify: true }); }
+  } catch (e) { pushNote = e.message; }
+  pushBusy = false; render();
+}
+
+// Send new cadence or drop time to the server.
+const updatePush = () => refreshPush().then(() => { if (pushNote) { pushNote = ''; render(); } })
+  .catch((e) => { pushNote = e.message; render(); });
+
+function pushHint() {
+  if (pushNote) return pushNote;
+  const s = S.settings;
+  if (!s.notify) return 'Turn on to get reminders even when Logline is closed.';
+  const every = { '1h': 'Check-ins every hour, 08:00–22:00', '2h': 'Check-ins every 2 hours, 08:00–22:00', '3x': 'Check-ins at 09:00, 13:00 and 18:00', off: 'No check-ins' }[s.cadence];
+  return `Push is on for this device, even when Logline is closed. ${every}. Episode drop at ${s.drop}.`;
 }
 
 function exportBackup() {
@@ -289,7 +305,7 @@ function backup() {
 function viewSetup() {
   const s = S.settings;
   const auth = () => {
-    if (!S.sb) return h('p', { class: 'hint' }, window.LOGLINE_CONFIG?.supabaseUrl ? 'Connecting…' : 'Accounts are off. Everything stays on this device. Add Supabase keys in config.js to sync.');
+    if (!S.sb) return h('p', { class: 'hint' }, env.VITE_SUPABASE_URL ? 'Connecting…' : 'Accounts are off. Everything stays on this device. Add the VITE_SUPABASE variables in Cloudflare to sync.');
     if (S.user) return [h('p', {}, `Signed in as ${S.user.email}`), h('button', { class: 'ghost', onclick: () => S.sb.auth.signOut() }, 'Sign out')];
     const email = h('input', { type: 'email', placeholder: 'email', autocomplete: 'email', required: true });
     const pass = h('input', { type: 'password', placeholder: 'password (8+ characters)', autocomplete: 'current-password', minlength: 8, required: true });
@@ -306,10 +322,10 @@ function viewSetup() {
       field('Your name', h('input', { value: s.display_name, maxlength: 30, placeholder: 'You', onchange: (e) => S.saveSettings({ display_name: e.target.value.trim() }) })),
       h('p', { class: 'hint' }, 'When you generate, your name and check-ins are sent to Groq to write the story.')),
     h('section', { class: 'card' }, h('div', { class: 'label' }, 'REMINDERS (OPTIONAL)'),
-      field('Check-ins', select(s.cadence, [['1h', 'Every hour'], ['2h', 'Every 2 hours'], ['3x', '3× a day'], ['off', 'Off']], (v) => { S.saveSettings({ cadence: v }); schedule(); render(); })),
-      field('Episode drop', h('input', { type: 'time', value: s.drop, onchange: (e) => { if (e.target.value) { S.saveSettings({ drop: e.target.value }); render(); } } })),
+      field('Check-ins', select(s.cadence, [['1h', 'Every hour'], ['2h', 'Every 2 hours'], ['3x', '3× a day'], ['off', 'Off']], (v) => { S.saveSettings({ cadence: v }); schedule(); render(); updatePush(); })),
+      field('Episode drop', h('input', { type: 'time', value: s.drop, onchange: (e) => { if (e.target.value) { S.saveSettings({ drop: e.target.value }); render(); updatePush(); } } })),
       h('button', { class: 'ghost', onclick: toggleNotify }, s.notify ? 'Notifications on · turn off' : 'Turn on notifications'),
-      h('p', { class: 'hint' }, 'Reminders fire while Logline is open. A closed app can’t ping you yet.')),
+      h('p', { class: 'hint', role: 'status' }, pushHint())),
     h('section', { class: 'card' }, h('div', { class: 'label' }, 'ACCOUNT'), auth(), S.syncError && h('p', { class: 'hint' }, `Sync: ${S.syncError}`)),
     backup(),
   ];
@@ -335,11 +351,6 @@ function render() {
 let due = null;
 function schedule() { due = nextCheckin(S.settings.cadence); }
 
-async function ping(title, body) {
-  if (!S.settings.notify || window.Notification?.permission !== 'granted') return;
-  try { (await navigator.serviceWorker.ready).showNotification(title, { body, icon: 'icons/icon-192.png', tag: title }); } catch { /* unsupported */ }
-}
-
 function tick() {
   const now = new Date();
   $('#clock').textContent = `${hhmm(now)}:${pad(now.getSeconds())}`;
@@ -362,12 +373,11 @@ async function dropCheck() {
   if (key === dropped) return;
   dropped = key;
   const ok = await run(async (data) => { for (const d of missing) if (data === S.data) await cutEpisode(d, data); });
-  if (ok && missing.includes(t)) { toast('Tonight’s episode just dropped.'); ping('Episode drop', 'Tonight’s Logline is ready.'); }
+  if (ok && missing.includes(t)) { toast('Tonight’s episode just dropped.'); }
 }
 
 function beat() {
   if (due && new Date() >= due) {
-    if (Date.now() - due < 120000) ping('What’s happening?', 'Log a few words for tonight’s episode.');
     schedule();
   }
   if (beat.day !== today()) { beat.day = today(); render(); }
@@ -390,9 +400,9 @@ $('#demo').addEventListener('click', () => { openDay = null; S.setDemo(S.demo ? 
 
 beat.day = today();
 schedule(); render();
-S.init(render).then(dropCheck);
+S.init(render).then(() => { dropCheck(); updatePush(); });
 dropCheck();
 setInterval(beat, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { beat(); S.sync(); } });
 window.addEventListener('online', () => S.sync());
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

@@ -1,0 +1,31 @@
+name: Run database SQL
+on:
+  push:
+    branches: [main]
+    paths: ['supabase/*.sql', '.github/workflows/run-sql.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: run-sql
+jobs:
+  sql:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
+    steps:
+      - name: Check secrets
+        id: check
+        run: |
+          if [ -n "$SUPABASE_DB_URL" ] && [ -n "$SUPABASE_PROJECT_ID" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then echo "::error::Add SUPABASE_DB_URL and SUPABASE_PROJECT_ID secrets first."; exit 1
+          else echo "::warning::Skipped: database secrets are not set yet."; fi
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ready == 'true'
+      - name: Run SQL files
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          for f in supabase/schema.sql supabase/push_subscriptions.sql supabase/schedule.sql; do
+            echo "== $f"
+            psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 --single-transaction -v project_url="https://$SUPABASE_PROJECT_ID.supabase.co" -f "$f"
+          done
