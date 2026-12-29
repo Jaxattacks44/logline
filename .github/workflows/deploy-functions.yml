@@ -27,4 +27,4 @@ jobs:
         with:
           version: latest
       - if: steps.check.outputs.ready == 'true'
-        run: supabase functions deploy --project-ref "$SUPABASE_PROJECT_ID" --use-api
+        run: supabase functions deploy --project-ref "$SUPABASE_PROJECT_ID" --use-api --yes
