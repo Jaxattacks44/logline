@@ -25,6 +25,7 @@ select cron.schedule('logline-alerts', '* * * * *', $job$
     url := (select decrypted_secret from vault.decrypted_secrets where name = 'logline_project_url') || '/functions/v1/send-logline-alerts',
     headers := jsonb_build_object('content-type', 'application/json',
       'x-cron-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'logline_cron_secret')),
-    body := '{}'::jsonb
+    body := '{}'::jsonb,
+    timeout_milliseconds := 60000 -- writing an episode takes longer than the 5s default
   )
 $job$);

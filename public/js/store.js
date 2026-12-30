@@ -1,6 +1,6 @@
 import { env } from './env.js';
 // Local-first store. Each account (and guest, and demo) has its own namespace.
-const DEFAULTS = { display_name: '', cadence: '2h', drop: '19:00', tone: 'deadpan', notify: false };
+const DEFAULTS = { display_name: '', cadence: '2h', drop: '19:00', tone: 'deadpan', notify: false, quietStart: '', quietEnd: '' };
 const empty = () => ({ logs: [], episodes: [], series: [], shows: [], deleted: [], dirty: {} });
 const CONFLICT = { logs: 'id', episodes: 'user_id,date', series: 'user_id,month', shows: 'user_id,year' };
 const KEY = { logs: 'id', episodes: 'date', series: 'month', shows: 'year' };
@@ -34,7 +34,9 @@ export function setDemo(sample) {
 
 export function put(table, row) {
   const i = data[table].findIndex((r) => r[KEY[table]] === row[KEY[table]]);
-  const full = { id: i >= 0 ? data[table][i].id : crypto.randomUUID(), created_at: new Date().toISOString(), ...row };
+  // A recut keeps the episode's favourite star.
+  const kept = table === 'episodes' && i >= 0 ? { favorite: data[table][i].favorite === true } : {};
+  const full = { id: i >= 0 ? data[table][i].id : crypto.randomUUID(), created_at: new Date().toISOString(), ...kept, ...row };
   if (table === 'logs') delete full.created_at;
   if (i >= 0) data[table][i] = full; else data[table].push(full);
   if (!demo) (data.dirty[table] ||= {})[full.id] = 1;
@@ -67,11 +69,15 @@ export function removeLog(id) {
   save(); sync();
 }
 
-let syncing = false, again = false;
-export async function sync() {
-  if (!sb || !user || demo || owner !== user.id) return;
-  if (syncing) { again = true; return; }
-  syncing = true;
+let running = null, again = false;
+export function sync() {
+  if (!sb || !user || demo || owner !== user.id) return Promise.resolve();
+  if (running) { again = true; return running; }
+  running = syncOnce().finally(() => { running = null; if (again) { again = false; sync(); } });
+  return running;
+}
+
+async function syncOnce() {
   const uid = user.id, mine = data;
   try {
     const check = ({ error, data: d }) => { if (error) throw error; if (owner !== uid || data !== mine) throw new Error('account changed'); return d; };
@@ -83,16 +89,16 @@ export async function sync() {
     for (const table of Object.keys(KEY)) {
       const ids = Object.keys(mine.dirty[table] || {});
       const rows = mine[table].filter((r) => ids.includes(r.id)).map((r) => ({ ...r, user_id: uid }));
+      const sent = new Set(mine[table].filter((r) => ids.includes(r.id)));
       for (let i = 0; i < rows.length; i += 500) {
         const batch = rows.slice(i, i + 500);
         let res = await sb.from(table).upsert(batch, { onConflict: CONFLICT[table] });
         // Projects that haven't added the rating columns still sync everything else.
-        if (table === 'episodes' && res.error?.code === 'PGRST204') res = await sb.from(table).upsert(batch.map(({ rating, mvp_log, ...r }) => r), { onConflict: CONFLICT[table] });
+        if (table === 'episodes' && res.error?.code === 'PGRST204') res = await sb.from(table).upsert(batch.map(({ rating, mvp_log, teaser, favorite, ...r }) => r), { onConflict: CONFLICT[table] });
         check(res);
       }
       // Keep the flag on anything edited while the upload was in flight.
-      const sent = new Map(rows.map((r) => [r.id, r.created_at]));
-      for (const id of ids) if (mine[table].find((r) => r.id === id)?.created_at === sent.get(id)) delete mine.dirty[table]?.[id];
+      for (const id of ids) if (sent.has(mine[table].find((r) => r.id === id))) delete mine.dirty[table]?.[id];
       // Pull everything, a page at a time (Supabase caps a response at 1000 rows).
       const remote = [];
       for (let from = 0; ; from += 1000) {
@@ -111,9 +117,7 @@ export async function sync() {
     syncError = '';
     save();
   } catch (e) { syncError = e.message; save(); }
-  syncing = false;
   onChange();
-  if (again) { again = false; sync(); }
 }
 
 function adopt(session) {

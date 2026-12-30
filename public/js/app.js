@@ -6,7 +6,8 @@ import { viewPeople } from './people.js';
 import { enablePush, disablePush, refreshPush } from './push.js';
 import { episodeText, episodePng } from './share.js';
 import { makeBackup, readBackup } from './backup.js';
-import { dayKey, hhmm, fromKey, dayOfYear, monthName, at, nextCheckin, pad } from './dates.js';
+import { dayKey, hhmm, fromKey, dayOfYear, monthName, at, nextCheckin, pad, promptFor, weekOf } from './dates.js';
+import { recap } from './recap.js';
 
 const $ = (s) => document.querySelector(s);
 // All user text goes through textContent, never innerHTML.
@@ -76,7 +77,7 @@ const sample = (a, n) => (a.length <= n ? a : Array.from({ length: n }, (_, i) =
 async function cutEpisode(date, data = S.data) {
   const logs = logsFor(date).map(({ content, time }) => ({ content, time })).slice(-100);
   if (!logs.length) return;
-  const ep = await generate('episode', { logs, tone: S.settings.tone, date });
+  const ep = await generate('episode', { logs, tone: S.settings.tone, date, previous: recap(data.episodes, date) });
   if (data === S.data) S.put('episodes', { date, ...ep });
 }
 
@@ -159,11 +160,16 @@ function episodeCard(e) {
       e.mvp_log && h('span', { class: 'badge-cut mvp' }, `MVP LOG: ${e.mvp_log}`)),
     h('div', { class: 'tags' }, h('span', { class: 'tag' }, e.genre_tag), x.runtime && h('span', { class: 'tag' }, x.runtime), h('span', { class: 'tag' }, x.toneName)),
     h('p', {}, e.body),
+    e.teaser && h('p', { class: 'hint' }, `NEXT TIME: ${e.teaser}`),
     h('div', { class: 'share' },
       h('button', { class: 'mini', 'aria-expanded': String(shareFor === e.id), onclick: () => toggleShare(e) }, 'Share'),
       shareFor === e.id && [
         h('button', { class: 'mini', onclick: () => copyText(e) }, 'Copy Text'),
-        h('button', { class: 'mini', disabled: !shareBlob, onclick: () => saveImage(e) }, 'Save Image')]));
+        h('button', { class: 'mini', disabled: !shareBlob, onclick: () => saveImage(e) }, 'Save Image')],
+      !e.by && h('button', { class: 'mini star', 'aria-pressed': String(!!e.favorite), onclick: () => {
+        document.activeElement.blur();
+        S.put('episodes', { ...e, favorite: !e.favorite }); render();
+      } }, e.favorite ? '★ Favorite' : '☆ Favorite')));
 }
 
 // With `ep`, the pills recut today's episode in the tapped genre straight away.
@@ -172,6 +178,7 @@ function tonePicker(day, ep) {
   return h('div', { class: ep ? 'chips compact' : 'chips', role: 'group', 'aria-label': 'Genre' }, Object.entries(TONES).map(([k, v]) =>
     h('button', { class: 'chip', disabled: !!busy, 'aria-pressed': String(current === k), onclick: () => {
       S.saveSettings({ tone: k });
+      updatePush();
       if (ep && k !== ep.tone && logsFor(day).length) run((d) => cutEpisode(day, d)); else render();
     } }, v)));
 }
@@ -192,6 +199,7 @@ function onboarding() {
     e.preventDefault();
     if (!input.value.trim()) return;
     S.saveSettings({ display_name: input.value.trim() });
+    updatePush();
     document.activeElement.blur(); render();
   } }, h('div', { class: 'label' }, 'WHO’S THE STAR OF THIS SHOW?'), input, h('button', { class: 'ghost' }, 'Cast me'));
 }
@@ -215,10 +223,41 @@ function viewNow() {
   ];
 }
 
+const find = { q: '', season: '', week: '', fav: false };
+const filtering = () => find.q.trim() || find.season || find.week || find.fav;
+
+function episodeRow(e, keep) {
+  return h('div', {},
+    h('button', { class: 'row', 'aria-expanded': String(openDay === e.date), onclick: () => { document.activeElement.blur(); openDay = openDay === e.date ? keep : e.date; render(); } },
+      h('span', { class: 'mono' }, `EP. ${dayOfYear(e.date)}`), h('span', {}, `${e.favorite ? '★ ' : ''}${e.title}`)),
+    openDay === e.date && episodeCard(e));
+}
+
+function results() {
+  const words = find.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = episodesFor(find.season).filter((e) => (!find.fav || e.favorite) && (!find.week || weekOf(e.date) === find.week)
+    && words.every((w) => `${e.title} ${e.body} ${e.genre_tag} ${e.mvp_log || ''} ep. ${dayOfYear(e.date)}`.toLowerCase().includes(w))).reverse();
+  return [h('p', { class: 'empty', role: 'status' }, `${hits.length} episode${hits.length === 1 ? '' : 's'}`), ...hits.slice(0, 60).map((e) => episodeRow(e, null))];
+}
+
+function archive(body) {
+  const months = [...new Set(S.data.episodes.map((e) => e.date.slice(0, 7)))].sort().reverse();
+  const weeks = [...new Set(episodesFor(find.season).map((e) => weekOf(e.date)))].reverse();
+  const label = (w) => `Week of ${fromKey(w).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  return h('div', { class: 'archive' },
+    h('input', { type: 'search', value: find.q, placeholder: 'Search episodes', 'aria-label': 'Search episodes', oninput: (ev) => { find.q = ev.target.value; body(); } }),
+    h('div', { class: 'filters' },
+      h('select', { 'aria-label': 'Season', onchange: (ev) => { find.season = ev.target.value; find.week = ''; render(); } },
+        h('option', { value: '' }, 'All seasons'), months.map((m) => h('option', { value: m, selected: m === find.season }, `${monthName(m)} ${m.slice(0, 4)}`))),
+      h('select', { 'aria-label': 'Week', onchange: (ev) => { find.week = ev.target.value; render(); } },
+        h('option', { value: '' }, 'All weeks'), weeks.map((w) => h('option', { value: w, selected: w === find.week }, label(w)))),
+      h('button', { class: 'chip', 'aria-pressed': String(find.fav), onclick: () => { document.activeElement.blur(); find.fav = !find.fav; render(); } }, '★ Favorites')));
+}
+
 function viewSeries() {
   const months = [...new Set([...logsFor('').map((l) => l.date.slice(0, 7)), ...S.data.series.map((s) => s.month)])].sort().reverse();
   if (!months.length) return [h('p', { class: 'empty' }, 'Nothing on tape yet. Log something on the Now tab, or load the sample year below.')];
-  return months.map((m) => {
+  const seasons = () => months.map((m) => {
     const s = S.data.series.find((x) => x.month === m);
     const eps = episodesFor(m);
     const moments = [eps[0], eps[Math.floor(eps.length / 2)], eps.at(-1)].filter((e, i, a) => e && a.indexOf(e) === i);
@@ -231,11 +270,12 @@ function viewSeries() {
       h('button', { class: s ? 'ghost' : 'primary', disabled: !!busy || !logsFor(m).length, onclick: () => run((d) => cutSeries(m, d), 'SYNTHESIZING SEASON') }, s ? 'Remix season' : 'Mash up this season'),
       eps.length > 0 && h('details', { open: openDay?.startsWith(m), ontoggle: (ev) => { if (!ev.target.open && openDay?.startsWith(m)) openDay = null; } },
         h('summary', {}, 'Episodes'),
-        [...eps].reverse().map((e) => h('div', {},
-          h('button', { class: 'row', 'aria-expanded': String(openDay === e.date), onclick: () => { openDay = openDay === e.date ? `${m}-` : e.date; render(); } },
-            h('span', { class: 'mono' }, `EP. ${dayOfYear(e.date)}`), h('span', {}, e.title)),
-          openDay === e.date && episodeCard(e)))));
+        [...eps].reverse().map((e) => episodeRow(e, `${m}-`))));
   });
+  const list = h('div', {});
+  const body = () => list.replaceChildren(...(filtering() ? results() : seasons()).flat().filter(Boolean));
+  body();
+  return [S.data.episodes.length > 0 && archive(body), list];
 }
 
 function viewShow() {
@@ -311,6 +351,8 @@ function backup() {
     S.demo && h('p', { class: 'hint' }, 'Exit the sample year to back up your own tape.'));
 }
 
+const quietInput = (key) => h('input', { type: 'time', value: S.settings[key], onchange: (e) => { S.saveSettings({ [key]: e.target.value }); schedule(); render(); updatePush(); } });
+
 function viewSetup() {
   const s = S.settings;
   const auth = () => {
@@ -328,11 +370,15 @@ function viewSetup() {
   };
   return [
     h('section', { class: 'card' }, h('div', { class: 'label' }, 'CAST'),
-      field('Your name', h('input', { value: s.display_name, maxlength: 30, placeholder: 'You', onchange: (e) => S.saveSettings({ display_name: e.target.value.trim() }) })),
+      field('Your name', h('input', { value: s.display_name, maxlength: 30, placeholder: 'You', onchange: (e) => { S.saveSettings({ display_name: e.target.value.trim() }); updatePush(); } })),
       h('p', { class: 'hint' }, 'When you generate, your name and check-ins are sent to Groq to write the story.')),
     h('section', { class: 'card' }, h('div', { class: 'label' }, 'REMINDERS (OPTIONAL)'),
       field('Check-ins', select(s.cadence, [['1h', 'Every hour'], ['2h', 'Every 2 hours'], ['3x', '3× a day'], ['off', 'Off']], (v) => { S.saveSettings({ cadence: v }); schedule(); render(); updatePush(); })),
       field('Episode drop', h('input', { type: 'time', value: s.drop, onchange: (e) => { if (e.target.value) { S.saveSettings({ drop: e.target.value }); render(); updatePush(); } } })),
+      field('Quiet from', quietInput('quietStart')),
+      field('Quiet until', quietInput('quietEnd')),
+      (s.quietStart || s.quietEnd) && h('button', { class: 'mini', onclick: () => { S.saveSettings({ quietStart: '', quietEnd: '' }); schedule(); render(); updatePush(); } }, 'Clear quiet hours'),
+      h('p', { class: 'hint' }, 'Check-in alerts pause between these times. The Episode drop still arrives.'),
       h('button', { class: 'ghost', onclick: toggleNotify }, s.notify ? 'Notifications on · turn off' : 'Turn on notifications'),
       h('p', { class: 'hint', role: 'status' }, pushHint())),
     h('section', { class: 'card' }, h('div', { class: 'label' }, 'ACCOUNT'), auth(), S.syncError && h('p', { class: 'hint' }, `Sync: ${S.syncError}`)),
@@ -358,11 +404,12 @@ function render() {
 }
 
 let due = null;
-function schedule() { due = nextCheckin(S.settings.cadence); }
+function schedule() { due = nextCheckin(S.settings.cadence, new Date(), S.settings.quietStart, S.settings.quietEnd); }
 
 function tick() {
   const now = new Date();
   $('#clock').textContent = `${hhmm(now)}:${pad(now.getSeconds())}`;
+  $('label[for=log]').textContent = promptFor(now).toUpperCase();
   const badge = $('#next');
   if (!due) { badge.textContent = 'REMINDERS OFF'; return; }
   const secs = Math.max(0, Math.ceil((due - now) / 1000));
@@ -375,12 +422,17 @@ async function dropCheck() {
   if (S.demo || busy) return;
   const now = new Date(), t = today();
   const passed = now >= at(now, S.settings.drop);
-  const missing = [...new Set(logsFor('').map((l) => l.date))]
+  let missing = [...new Set(logsFor('').map((l) => l.date))]
     .filter((d) => (d < t || (d === t && passed)) && !S.data.episodes.some((e) => e.date === d)).sort().slice(-7);
   if (!missing.length) return;
   const key = `${S.owner}:${missing.join()}`;
   if (key === dropped) return;
+  // With push on, the server writes tonight's episode, so give it a few minutes first.
+  if (S.user && S.settings.notify && missing.includes(t) && now - at(now, S.settings.drop) < 180000) return;
   dropped = key;
+  await S.sync(); // it may already have been written elsewhere
+  missing = missing.filter((d) => !S.data.episodes.some((e) => e.date === d));
+  if (!missing.length) return;
   const ok = await run(async (data) => { for (const d of missing) if (data === S.data) await cutEpisode(d, data); });
   if (ok && missing.includes(t)) { toast('Tonight’s episode just dropped.'); }
 }
@@ -393,24 +445,39 @@ function beat() {
   dropCheck(); tick();
 }
 
-$('#composer').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const input = $('#log'), content = input.value.trim().slice(0, 140);
-  if (!content) return;
+const MOODS = [['😄', 'great'], ['🙂', 'fine'], ['😴', 'sleepy'], ['😤', 'stressed'], ['🤩', 'hyped'], ['🍜', 'hungry']];
+
+function logIt(content) {
+  const input = $('#log');
   const when = new Date();
   if (S.demo) { const d = fromKey(stageDay()); when.setFullYear(d.getFullYear(), d.getMonth(), d.getDate()); }
   S.put('logs', { content, logged_at: when.toISOString() });
   input.value = '';
   render();
+}
+
+$('#composer').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const content = $('#log').value.trim().slice(0, 140);
+  if (content) logIt(content);
 });
+// One tap logs the mood, along with anything already typed.
+$('#moods').replaceChildren(...MOODS.map(([icon, word]) => h('button', { type: 'button', class: 'chip', onclick: () => {
+  const typed = $('#log').value.trim().slice(0, 130);
+  logIt(typed ? `${typed} ${icon}` : `feeling ${word} ${icon}`);
+  toast(`Logged ${icon}`);
+} }, `${icon} ${word}`)));
 $('#error button').addEventListener('click', () => { error = ''; render(); });
 document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => { view = b.dataset.view; window.scrollTo(0, 0); document.activeElement.blur(); render(); }));
 $('#demo').addEventListener('click', () => { openDay = null; S.setDemo(S.demo ? null : sampleYear()); toast(S.demo ? 'Sample 2026 loaded. Try Now, Series and Show.' : 'Back to your own tape.'); });
 
 beat.day = today();
 schedule(); render();
-S.init(render).then(() => { dropCheck(); updatePush(); });
-dropCheck();
+let account = null;
+S.init(() => {
+  if ((S.user?.id || null) !== account) { account = S.user?.id || null; updatePush(); S.sync().then(dropCheck); }
+  render();
+}).then(() => { updatePush(); if (!S.user) dropCheck(); });
 setInterval(beat, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { beat(); S.sync(); } });
 window.addEventListener('online', () => S.sync());

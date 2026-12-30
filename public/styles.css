@@ -87,3 +87,9 @@ nav button[aria-current=page]{color:var(--amber);border-top-color:var(--amber)}
 #synth i{display:inline-block;width:8px;height:14px;margin-left:4px;vertical-align:-2px;background:var(--amber);animation:blink 1s steps(1) infinite}
 @keyframes blink{50%{opacity:0}}
 @media (prefers-reduced-motion:reduce){#synth i{animation:none}}
+.archive input{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+.filters{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.filters select{flex:1;border:1px solid var(--line);border-radius:99px;background:var(--panel);padding:6px 10px;font-size:13px}
+.star[aria-pressed=true]{color:var(--amber);border-color:var(--amber)}
+.share .star{margin-right:auto;order:1}
+#moods .chip{font-size:12px;padding:8px 11px}

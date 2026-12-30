@@ -36,6 +36,12 @@ create table if not exists public.shows (
   unique (user_id, year)
 );
 
+alter table public.episodes add column if not exists teaser text;
+alter table public.episodes add column if not exists favorite boolean default false;
+-- The background writer (send-logline-alerts) reads check-ins and saves episodes.
+grant select on public.logs to service_role;
+grant select, insert, update on public.episodes to service_role;
+
 -- Each person sees and changes only their own rows.
 do $$
 declare t text;

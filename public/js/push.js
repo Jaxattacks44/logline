@@ -10,6 +10,8 @@ async function save(sub, enabled) {
     p_endpoint: sub.endpoint, p_p256dh: keys.p256dh, p_auth: keys.auth, p_enabled: enabled,
     p_cadence: S.settings.cadence, p_drop_time: S.settings.drop,
     p_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    p_display_name: S.settings.display_name.trim().slice(0, 30), p_tone: S.settings.tone,
+    p_quiet_start: S.settings.quietStart, p_quiet_end: S.settings.quietEnd,
   });
   if (error) throw new Error(`Could not save push settings: ${error.message}`);
 }
