@@ -2,6 +2,7 @@ import { TONES } from './constants.js';
 import * as S from './store.js';
 import { sampleYear } from './sample.js';
 import { env } from './env.js';
+import { viewPeople } from './people.js';
 import { enablePush, disablePush, refreshPush } from './push.js';
 import { episodeText, episodePng } from './share.js';
 import { makeBackup, readBackup } from './backup.js';
@@ -104,15 +105,15 @@ async function cutShow(year) {
 }
 
 const episodeInfo = (e) => ({
-  ...e, number: dayOfYear(e.date), runtime: runtime(e.date), toneName: TONES[e.tone] || e.tone,
+  ...e, number: dayOfYear(e.date), runtime: e.by ? null : runtime(e.date), toneName: TONES[e.tone] || e.tone,
   dateText: fromKey(e.date).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
 });
 
 // The image is drawn when the menu opens, so iOS still counts the Save tap as a user gesture.
 function toggleShare(e) {
-  shareFor = shareFor === e.date ? null : e.date;
+  shareFor = shareFor === e.id ? null : e.id;
   shareBlob = null;
-  if (shareFor) episodePng(episodeInfo(e)).then((b) => { if (shareFor === e.date) { shareBlob = b; render(); } }).catch(() => toast('Could not draw the image.'));
+  if (shareFor) episodePng(episodeInfo(e)).then((b) => { if (shareFor === e.id) { shareBlob = b; render(); } }).catch(() => toast('Could not draw the image.'));
   render();
 }
 
@@ -134,6 +135,13 @@ async function saveImage(e) {
   } else download(shareBlob, name);
 }
 
+async function shareText(text) {
+  if (navigator.share) {
+    try { return await navigator.share({ text }); } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(text); toast('Copied.'); } catch { toast('Sharing is blocked in this browser.'); }
+}
+
 function download(blob, name) {
   const a = h('a', { href: URL.createObjectURL(blob), download: name });
   document.body.append(a); a.click(); a.remove();
@@ -145,14 +153,15 @@ function episodeCard(e) {
   return h('article', { class: 'card episode' },
     h('div', { class: 'meta' }, h('span', {}, `EP. ${x.number}`), h('span', {}, x.dateText)),
     h('h2', {}, `“${e.title}”`),
+    e.by && h('div', { class: 'label' }, `STARRING ${e.by.toUpperCase()}`),
     (e.rating || e.mvp_log) && h('div', { class: 'cut' },
       e.rating && h('span', { class: 'badge-cut' }, e.rating),
       e.mvp_log && h('span', { class: 'badge-cut mvp' }, `MVP LOG: ${e.mvp_log}`)),
-    h('div', { class: 'tags' }, h('span', { class: 'tag' }, e.genre_tag), h('span', { class: 'tag' }, x.runtime), h('span', { class: 'tag' }, x.toneName)),
+    h('div', { class: 'tags' }, h('span', { class: 'tag' }, e.genre_tag), x.runtime && h('span', { class: 'tag' }, x.runtime), h('span', { class: 'tag' }, x.toneName)),
     h('p', {}, e.body),
     h('div', { class: 'share' },
-      h('button', { class: 'mini', 'aria-expanded': String(shareFor === e.date), onclick: () => toggleShare(e) }, 'Share'),
-      shareFor === e.date && [
+      h('button', { class: 'mini', 'aria-expanded': String(shareFor === e.id), onclick: () => toggleShare(e) }, 'Share'),
+      shareFor === e.id && [
         h('button', { class: 'mini', onclick: () => copyText(e) }, 'Copy Text'),
         h('button', { class: 'mini', disabled: !shareBlob, onclick: () => saveImage(e) }, 'Save Image')]));
 }
@@ -332,7 +341,7 @@ function viewSetup() {
 }
 
 function render() {
-  const views = { now: viewNow, series: viewSeries, show: viewShow, setup: viewSetup };
+  const views = { now: viewNow, series: viewSeries, show: viewShow, find: () => viewPeople({ h, episodeCard, render, shareText }), setup: viewSetup };
   // Don't wipe a half-typed sign-in when a background sync finishes.
   if (!($('#view').contains(document.activeElement) && document.activeElement.tagName === 'INPUT'))
     $('#view').replaceChildren(...views[view]().flat().filter(Boolean));

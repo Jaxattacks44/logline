@@ -1,6 +1,7 @@
 export const episodeText = (e) => [
   `LOGLINE · EP. ${e.number}`,
   `"${e.title}"`,
+  ...(e.by ? [`Starring ${e.by}`] : []),
   `${e.dateText} · ${e.genre_tag}${e.rating ? ` · ${e.rating}` : ''}`,
   '',
   e.body,
@@ -44,7 +45,8 @@ export async function episodePng(e) {
   add(`“${e.title}”`, `600 68px ${SERIF}`, '#E8E6E1', 82, 6);
   if (e.rating) add(e.rating, `28px ${MONO}`, '#E8A33D', 40, 2);
   if (e.mvp_log) add(`MVP LOG: ${e.mvp_log}`, `26px ${MONO}`, '#8A919C', 38, 4);
-  add(`${e.genre_tag} · ${e.runtime} · ${e.toneName}`.toUpperCase(), `24px ${MONO}`, '#8A919C', 36, 40);
+  if (e.by) add(`STARRING ${e.by}`.toUpperCase(), `26px ${MONO}`, '#8A919C', 38, 4);
+  add([e.genre_tag, e.runtime, e.toneName].filter(Boolean).join(' · ').toUpperCase(), `24px ${MONO}`, '#8A919C', 36, 40);
   add(e.body, '36px -apple-system, system-ui, sans-serif', '#C3C1BC', 56, 0);
   const H = Math.max(1080, y + 170);
   canvas.width = W; canvas.height = H;

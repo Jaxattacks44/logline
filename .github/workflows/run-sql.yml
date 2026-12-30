@@ -25,7 +25,7 @@ jobs:
       - name: Run SQL files
         if: steps.check.outputs.ready == 'true'
         run: |
-          for f in supabase/schema.sql supabase/push_subscriptions.sql supabase/schedule.sql; do
+          for f in supabase/schema.sql supabase/push_subscriptions.sql supabase/people.sql supabase/schedule.sql; do
             echo "== $f"
             psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 --single-transaction -v project_url="https://$SUPABASE_PROJECT_ID.supabase.co" -f "$f"
           done
