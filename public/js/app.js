@@ -414,4 +414,17 @@ dropCheck();
 setInterval(beat, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { beat(); S.sync(); } });
 window.addEventListener('online', () => S.sync());
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+// Installed apps are resumed rather than reloaded, so look for a new version on return.
+if ('serviceWorker' in navigator) {
+  const hadWorker = !!navigator.serviceWorker.controller;
+  let stale = false;
+  const applyUpdate = () => {
+    // Never reload over something half-typed or a story being written.
+    const typing = [...document.querySelectorAll('input:not([type=time]):not([type=file])')].some((i) => i.value && i === document.activeElement);
+    if (stale && !busy && !typing) { stale = false; location.reload(); }
+  };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadWorker) { stale = true; applyUpdate(); } });
+  navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then((reg) => {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { reg.update().catch(() => {}); applyUpdate(); } });
+  }).catch(() => {});
+}

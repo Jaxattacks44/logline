@@ -10,4 +10,9 @@ const source = readFileSync(file, 'utf8');
 if (!source.includes('import.meta.env ?? {}')) throw new Error('env.js placeholder not found');
 writeFileSync(file, source.replace('import.meta.env ?? {}', () => JSON.stringify(env)));
 
+const version = (process.env.CF_PAGES_COMMIT_SHA || String(Date.now())).slice(0, 12);
+const sw = readFileSync('dist/sw.js', 'utf8');
+if (!sw.includes("'logline-v6'")) throw new Error('sw.js version placeholder not found');
+writeFileSync('dist/sw.js', sw.replace("'logline-v6'", `'logline-${version}'`));
+
 for (const n of NAMES) if (!env[n]) console.warn(`Note: ${n} is not set.`);

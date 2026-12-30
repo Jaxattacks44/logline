@@ -1,5 +1,6 @@
 // Network first, cached copy when offline. API calls are never cached.
-const CACHE = 'logline-v5';
+// The build stamps each deploy here, which is how installed apps notice a new version.
+const CACHE = 'logline-v6';
 const SHELL = ['./', 'index.html', 'styles.css', 'manifest.json', 'favicon.ico', 'js/app.js', 'js/store.js', 'js/env.js', 'js/push.js', 'js/people.js', 'js/share.js', 'js/backup.js', 'js/constants.js', 'js/dates.js', 'js/sample.js', 'icons/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
