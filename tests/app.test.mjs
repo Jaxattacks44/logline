@@ -4,6 +4,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { due, quiet } from '../supabase/functions/send-logline-alerts/due.js';
 import { dropLine } from '../supabase/functions/send-logline-alerts/drop.js';
 import { nextCheckin, hhmm } from '../public/js/dates.js';
+import { pendingWrap } from '../public/js/wraps.js';
+import { recap } from '../public/js/recap.js';
+import { makeBackup } from '../public/js/backup.js';
+import { wrapDue, wrapUp } from '../supabase/functions/send-logline-alerts/wrap.js';
 
 const sub = { timezone: 'Australia/Sydney', cadence: '2h', drop_time: '19:00' };
 const at = (utc) => due(sub, new Date(utc)).map((d) => d.message.tag);
@@ -72,4 +76,59 @@ test('an up-to-date episode is not rewritten, and a busy Groq is retried', async
   assert.match(await dropLine(fakeDb({ episodes: [], logs: [log] }, saved), who, '2026-12-30', 6, 'k', now), /Open Logline/);
   globalThis.fetch = real;
   assert.equal(saved.length, 0);
+});
+
+const ep = (date, created_at, more) => ({ date, title: date, body: 'B', created_at, ...more });
+test('seasons and Shows wrap themselves up when a period ends', () => {
+  const data = { episodes: [ep('2026-11-30', '2026-11-30T08:00:00Z'), ep('2026-12-31', '2026-12-31T08:00:00Z')], series: [{ month: '2026-11', created_at: '2026-12-01T00:00:00Z' }], shows: [] };
+  const at = (today, closing) => pendingWrap(data, { today, closing });
+  assert.equal(at('2026-12-31', false), null);
+  assert.equal(at('2026-12-31', true).month, '2026-12');
+  assert.equal(at('2027-01-02', false).month, '2026-12'); // caught up on the next visit
+  data.series.push({ month: '2026-12', created_at: '2026-12-31T09:00:00Z' });
+  assert.equal(at('2026-12-31', true).year, 2026);
+  data.shows.push({ year: 2026, created_at: '2026-12-31T10:00:00Z' });
+  assert.equal(at('2027-01-02', false), null);
+  data.episodes.push(ep('2026-12-30', '2027-01-03T00:00:00Z', { deleted: true }));
+  assert.equal(at('2027-01-04', false), null); // deleting doesn't remix anything
+});
+
+// Just enough of the query builder, with rows kept between runs.
+const store = (tables) => ({ from: (name) => {
+  const where = [];
+  const q = {
+    select: () => q, order: () => q, limit: () => q,
+    eq: (k, v) => (where.push((r) => r[k] === undefined || r[k] === v), q),
+    gte: (k, v) => (where.push((r) => r[k] >= v), q), lte: (k, v) => (where.push((r) => r[k] <= v), q),
+    range: async () => q.then((x) => x),
+    then: (done) => done({ data: tables[name].filter((r) => where.every((f) => f(r))), error: null }),
+    upsert: async (row) => { tables[name].push(row); return { error: null }; },
+  };
+  return q;
+} });
+
+test('the server wraps December, then the year, one story per run', async () => {
+  const me = { ...who, last_drop_date: '2026-12-31' };
+  const late = new Date('2026-12-31T08:05:00Z');
+  assert.equal(wrapDue(me, late), '2026-12-31');
+  assert.equal(wrapDue(me, new Date('2026-12-31T03:00:00Z')), null);
+  assert.equal(wrapDue({ ...me, last_drop_date: '2026-12-30' }, new Date('2026-12-30T08:05:00Z')), null);
+  const tables = { episodes: [ep('2026-12-31', '2026-12-31T08:00:00Z')], logs: [{ content: 'fireworks', logged_at: '2026-12-31T03:00:00Z' }], series: [], shows: [] };
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u, o) => Response.json({ choices: [{ message: { content: JSON.stringify(/year-end/.test(o.body) ? { recap: 'A year.' } : { title: 'FINALE', summary: 'S', recurring_themes: [] }) } }] });
+  assert.equal((await wrapUp(store(tables), me, '2026-12-31', 'k', late)).title, 'Season wrap');
+  assert.equal((await wrapUp(store(tables), me, '2026-12-31', 'k', late)).title, 'Your 2026 Show');
+  assert.equal(await wrapUp(store(tables), me, '2026-12-31', 'k', late), null);
+  globalThis.fetch = real;
+  assert.equal(tables.series.length, 1);
+  assert.equal(tables.shows[0].recap, 'A year.');
+});
+
+test('a deleted episode is not rewritten by the server or carried into backups', async () => {
+  const saved = [];
+  const gone = { date: '2026-12-30', title: '', body: '', created_at: '2026-12-30T05:00:00Z', deleted: true };
+  assert.match(await dropLine(fakeDb({ episodes: [gone], logs: [log] }, saved), who, '2026-12-30', 0, 'k', now), /deleted/);
+  assert.equal(saved.length, 0);
+  assert.deepEqual(recap([gone], '2026-12-31'), []);
+  assert.equal(makeBackup({ logs: [], episodes: [gone], series: [], shows: [] }, '').episodes.length, 0);
 });

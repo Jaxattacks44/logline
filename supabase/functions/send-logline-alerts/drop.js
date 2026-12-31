@@ -9,8 +9,9 @@ const must = ({ data, error }) => { if (error) throw new Error(error.message); r
 
 export async function dropLine(db, sub, date, late, key, now = new Date()) {
   if (!sub.user_id) return OPEN;
-  const episodes = must(await db.from('episodes').select('date, title, body, teaser, created_at').eq('user_id', sub.user_id).lte('date', date).order('date', { ascending: false }).limit(4));
+  const episodes = must(await db.from('episodes').select('date, title, body, teaser, created_at, deleted').eq('user_id', sub.user_id).lte('date', date).order('date', { ascending: false }).limit(8));
   const existing = episodes.find((e) => e.date === date);
+  if (existing?.deleted) return 'You deleted today’s episode. Open Logline to cut a new one.';
   const rows = must(await db.from('logs').select('content, logged_at').eq('user_id', sub.user_id).gte('logged_at', new Date(now - 48 * 36e5).toISOString()).order('logged_at').limit(500));
   const logs = rows.map((r) => ({ ...r, at: local(sub.timezone, new Date(r.logged_at)) })).filter((r) => r.at.date === date).slice(-100);
 

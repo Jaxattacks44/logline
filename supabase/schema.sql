@@ -38,9 +38,11 @@ create table if not exists public.shows (
 
 alter table public.episodes add column if not exists teaser text;
 alter table public.episodes add column if not exists favorite boolean default false;
--- The background writer (send-logline-alerts) reads check-ins and saves episodes.
+-- A deleted episode stays as a blank row, so other devices hear about it and it isn't rewritten.
+alter table public.episodes add column if not exists deleted boolean default false;
+-- The background writer (send-logline-alerts) reads check-ins and saves stories.
 grant select on public.logs to service_role;
-grant select, insert, update on public.episodes to service_role;
+grant select, insert, update on public.episodes, public.series, public.shows to service_role;
 
 -- Each person sees and changes only their own rows.
 do $$

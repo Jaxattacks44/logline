@@ -1,6 +1,6 @@
 export const makeBackup = (data, display_name) => ({
   app: 'logline', version: 1, exported_at: new Date().toISOString(), display_name,
-  logs: data.logs, episodes: data.episodes, series: data.series, shows: data.shows,
+  logs: data.logs, episodes: data.episodes.filter((e) => !e.deleted), series: data.series, shows: data.shows,
 });
 
 const str = (v, max = 4000) => typeof v === 'string' && v.length > 0 && v.length <= max;
@@ -18,7 +18,7 @@ export function readBackup(text) {
     display_name: typeof b.display_name === 'string' ? b.display_name.slice(0, 30) : '',
     logs: list(b.logs, (r) => str(r.content, 140) && when(r.logged_at), (r) => ({ content: r.content, logged_at: r.logged_at })),
     episodes: list(b.episodes, (r) => /^\d{4}-\d{2}-\d{2}$/.test(r.date) && str(r.title) && str(r.body),
-      (r) => ({ date: r.date, title: r.title, body: r.body, genre_tag: opt(r.genre_tag, 80), tone: opt(r.tone, 20), rating: opt(r.rating, 30), mvp_log: opt(r.mvp_log, 140), teaser: opt(r.teaser, 200), favorite: r.favorite === true, created_at: made(r) })),
+      (r) => ({ date: r.date, title: r.title, body: r.body, genre_tag: opt(r.genre_tag, 80), tone: opt(r.tone, 20), rating: opt(r.rating, 30), mvp_log: opt(r.mvp_log, 140), teaser: opt(r.teaser, 200), favorite: r.favorite === true, deleted: false, created_at: made(r) })),
     series: list(b.series, (r) => /^\d{4}-\d{2}$/.test(r.month) && str(r.title) && str(r.summary),
       (r) => ({ month: r.month, title: r.title, summary: r.summary, recurring_themes: list(r.recurring_themes, (t) => str(t, 80), String), created_at: made(r) })),
     shows: list(b.shows, (r) => Number.isInteger(r.year) && str(r.title) && str(r.recap),

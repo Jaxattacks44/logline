@@ -2,6 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import webpush from 'npm:web-push@3.6.7';
 import { due } from './due.js';
 import { dropLine } from './drop.js';
+import { wrapDue, wrapUp } from './wrap.js';
 
 Deno.serve(async (req) => {
   const env = (n: string) => Deno.env.get(n) ?? '';
@@ -18,6 +19,7 @@ Deno.serve(async (req) => {
 
   let sent = 0, failed = 0, removed = 0;
   const written = new Map<string, Promise<string | null>>(); // one episode per person, however many devices
+  const wraps = new Map<string, ReturnType<typeof wrapUp>>();
   for (let from = 0; ; from += 1000) {
     const { data: subs, error } = await db.from('push_subscriptions').select('*').eq('enabled', true).order('endpoint').range(from, from + 999);
     if (error) return Response.json({ error: error.message }, { status: 500 });
@@ -39,6 +41,15 @@ Deno.serve(async (req) => {
           }
           await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(message), { TTL: 1800 });
           sent++;
+        }
+        const date = wrapDue(sub);
+        if (date) {
+          if (!wraps.has(sub.user_id)) wraps.set(sub.user_id, wrapUp(db, sub, date, env('GROQ_API_KEY')).catch((e) => { console.error('wrap-up failed', e.message); return null; }));
+          const message = await wraps.get(sub.user_id);
+          if (message) {
+            await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(message), { TTL: 1800 });
+            sent++;
+          }
         }
       } catch (e) {
         const status = (e as { statusCode?: number }).statusCode;

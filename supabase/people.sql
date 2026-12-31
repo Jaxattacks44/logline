@@ -26,7 +26,7 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     'name', p.display_name,
     'episodes', coalesce((select jsonb_agg(x) from (
       select id, date, title, genre_tag, tone, body, rating from public.episodes
-      where user_id = p.user_id order by date desc limit 60) x), '[]'::jsonb),
+      where user_id = p.user_id and not coalesce(deleted, false) order by date desc limit 60) x), '[]'::jsonb),
     'series', coalesce((select jsonb_agg(x) from (
       select month, title, summary from public.series where user_id = p.user_id order by month desc limit 24) x), '[]'::jsonb),
     'shows', coalesce((select jsonb_agg(x) from (

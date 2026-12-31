@@ -8,6 +8,7 @@ import { episodeText, episodePng } from './share.js';
 import { makeBackup, readBackup } from './backup.js';
 import { dayKey, hhmm, fromKey, dayOfYear, monthName, at, nextCheckin, pad, promptFor, weekOf } from './dates.js';
 import { recap } from './recap.js';
+import { pendingWrap } from './wraps.js';
 
 const $ = (s) => document.querySelector(s);
 // All user text goes through textContent, never innerHTML.
@@ -34,7 +35,9 @@ const logsFor = (prefix) => S.data.logs
   .filter((l) => dayKey(l.d).startsWith(prefix))
   .sort((a, b) => a.d - b.d)
   .map((l) => ({ id: l.id, content: l.content, time: hhmm(l.d), date: dayKey(l.d) }));
-const episodesFor = (prefix) => S.data.episodes.filter((e) => e.date.startsWith(prefix)).sort((a, b) => a.date.localeCompare(b.date));
+// Deleted episodes stay behind as blank markers so they sync and aren't rewritten.
+const allEpisodes = () => S.data.episodes.filter((e) => !e.deleted);
+const episodesFor = (prefix) => allEpisodes().filter((e) => e.date.startsWith(prefix)).sort((a, b) => a.date.localeCompare(b.date));
 const runtime = (date) => `${Math.min(18 + logsFor(date).length * 3, 61)} MIN`;
 
 function toast(msg) {
@@ -169,7 +172,17 @@ function episodeCard(e) {
       !e.by && h('button', { class: 'mini star', 'aria-pressed': String(!!e.favorite), onclick: () => {
         document.activeElement.blur();
         S.put('episodes', { ...e, favorite: !e.favorite }); render();
-      } }, e.favorite ? '★ Favorite' : '☆ Favorite')));
+      } }, e.favorite ? '★ Favorite' : '☆ Favorite'),
+      !e.by && h('button', { class: 'mini', onclick: () => deleteEpisode(e) }, 'Delete')));
+}
+
+function deleteEpisode(e) {
+  if (!confirm(`Delete “${e.title}”? Your check-ins stay, and you can cut a new episode for that day.`)) return;
+  document.activeElement.blur();
+  shareFor = null;
+  S.put('episodes', { date: e.date, title: '', body: '', genre_tag: null, tone: e.tone, rating: null, mvp_log: null, teaser: null, favorite: false, deleted: true });
+  render();
+  toast('Episode deleted.');
 }
 
 // With `ep`, the pills recut today's episode in the tapped genre straight away.
@@ -190,7 +203,7 @@ function stats() {
   let streak = 0;
   while (days.has(dayKey(d))) { streak++; d.setDate(d.getDate() - 1); }
   return h('div', { class: 'stats mono', 'aria-label': 'Your telemetry' },
-    h('span', {}, `EP. ${pad(S.data.episodes.length)}`), h('span', {}, `${streak}-DAY STREAK`), h('span', {}, `${S.data.logs.length} LOGS`));
+    h('span', {}, `EP. ${pad(allEpisodes().length)}`), h('span', {}, `${streak}-DAY STREAK`), h('span', {}, `${S.data.logs.length} LOGS`));
 }
 
 function onboarding() {
@@ -207,7 +220,7 @@ function onboarding() {
 function viewNow() {
   const day = stageDay();
   const logs = logsFor(day);
-  const ep = S.data.episodes.find((e) => e.date === day);
+  const ep = allEpisodes().find((e) => e.date === day);
   return [
     !S.settings.display_name && !S.demo && onboarding(),
     h('ol', { class: 'feed' }, logs.length ? [...logs].reverse().map((l) => h('li', {},
@@ -241,7 +254,7 @@ function results() {
 }
 
 function archive(body) {
-  const months = [...new Set(S.data.episodes.map((e) => e.date.slice(0, 7)))].sort().reverse();
+  const months = [...new Set(allEpisodes().map((e) => e.date.slice(0, 7)))].sort().reverse();
   const weeks = [...new Set(episodesFor(find.season).map((e) => weekOf(e.date)))].reverse();
   const label = (w) => `Week of ${fromKey(w).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}`;
   return h('div', { class: 'archive' },
@@ -275,7 +288,7 @@ function viewSeries() {
   const list = h('div', {});
   const body = () => list.replaceChildren(...(filtering() ? results() : seasons()).flat().filter(Boolean));
   body();
-  return [S.data.episodes.length > 0 && archive(body), list];
+  return [allEpisodes().length > 0 && archive(body), list];
 }
 
 function viewShow() {
@@ -417,9 +430,9 @@ function tick() {
 }
 
 // The drop: cut tonight's episode, and catch up on days missed while closed.
-let dropped = '';
+let dropped = '', dropping = false;
 async function dropCheck() {
-  if (S.demo || busy) return;
+  if (S.demo || busy || dropping) return;
   const now = new Date(), t = today();
   const passed = now >= at(now, S.settings.drop);
   let missing = [...new Set(logsFor('').map((l) => l.date))]
@@ -430,11 +443,38 @@ async function dropCheck() {
   // With push on, the server writes tonight's episode, so give it a few minutes first.
   if (S.user && S.settings.notify && missing.includes(t) && now - at(now, S.settings.drop) < 180000) return;
   dropped = key;
+  dropping = true;
   await S.sync(); // it may already have been written elsewhere
+  dropping = false;
   missing = missing.filter((d) => !S.data.episodes.some((e) => e.date === d));
   if (!missing.length) return;
   const ok = await run(async (data) => { for (const d of missing) if (data === S.data) await cutEpisode(d, data); });
   if (ok && missing.includes(t)) { toast('Tonight’s episode just dropped.'); }
+}
+
+// The month and year wrap themselves up: on the last night, or on the next visit.
+const wrapTried = new Set();
+let wrapping = false, nextWrap = 0;
+async function wrapCheck() {
+  if (S.demo || busy || dropping || wrapping || Date.now() < nextWrap) return;
+  const pending = () => {
+    const now = new Date();
+    // With push on, the server does this just after the drop, so give it time first.
+    const wait = S.user && S.settings.notify ? 15 * 60000 : 60000;
+    return pendingWrap(S.data, { today: today(), closing: now - at(now, S.settings.drop) >= wait, tried: wrapTried, owner: S.owner });
+  };
+  if (!pending()) return;
+  wrapping = true;
+  await S.sync(); // it may already have been written elsewhere
+  const job = busy ? null : pending();
+  if (job) {
+    wrapTried.add(job.key);
+    nextWrap = Date.now() + 65000; // one story a minute stays inside Groq's free limit
+    if (job.kind === 'series') {
+      if (await run((d) => cutSeries(job.month, d), 'SYNTHESIZING SEASON')) toast(`Your ${monthName(job.month)} season is ready.`);
+    } else await cutShow(job.year);
+  }
+  wrapping = false;
 }
 
 function beat() {
@@ -442,7 +482,7 @@ function beat() {
     schedule();
   }
   if (beat.day !== today()) { beat.day = today(); render(); }
-  dropCheck(); tick();
+  dropCheck().then(wrapCheck); tick();
 }
 
 const MOODS = [['😄', 'great'], ['🙂', 'fine'], ['😴', 'sleepy'], ['😤', 'stressed'], ['🤩', 'hyped'], ['🍜', 'hungry']];

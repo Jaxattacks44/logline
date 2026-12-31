@@ -34,8 +34,8 @@ export function setDemo(sample) {
 
 export function put(table, row) {
   const i = data[table].findIndex((r) => r[KEY[table]] === row[KEY[table]]);
-  // A recut keeps the episode's favourite star.
-  const kept = table === 'episodes' && i >= 0 ? { favorite: data[table][i].favorite === true } : {};
+  // A recut keeps the episode's favourite star, and brings a deleted day back.
+  const kept = table === 'episodes' && i >= 0 ? { favorite: data[table][i].favorite === true, deleted: false } : {};
   const full = { id: i >= 0 ? data[table][i].id : crypto.randomUUID(), created_at: new Date().toISOString(), ...kept, ...row };
   if (table === 'logs') delete full.created_at;
   if (i >= 0) data[table][i] = full; else data[table].push(full);
