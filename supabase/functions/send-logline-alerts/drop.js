@@ -10,8 +10,12 @@ const must = ({ data, error }) => { if (error) throw new Error(error.message); r
 export async function dropLine(db, sub, date, late, key, now = new Date()) {
   if (!sub.user_id) return OPEN;
   const episodes = must(await db.from('episodes').select('date, title, body, teaser, created_at, deleted').eq('user_id', sub.user_id).lte('date', date).order('date', { ascending: false }).limit(8));
-  const existing = episodes.find((e) => e.date === date);
-  if (existing?.deleted) return 'You deleted today’s episode. Open Logline to cut a new one.';
+  const found = episodes.find((e) => e.date === date);
+  // Deleting before the drop doesn't cancel it; deleting afterwards does.
+  const dropAt = Number(sub.drop_time.slice(0, 2)) * 60 + Number(sub.drop_time.slice(3, 5));
+  const removed = found?.deleted && local(sub.timezone, new Date(found.created_at));
+  if (removed && (removed.date > date || removed.minutes >= dropAt)) return 'Today’s episode is off the air. Open Logline to cut a new one.';
+  const existing = found?.deleted ? undefined : found;
   const rows = must(await db.from('logs').select('content, logged_at').eq('user_id', sub.user_id).gte('logged_at', new Date(now - 48 * 36e5).toISOString()).order('logged_at').limit(500));
   const logs = rows.map((r) => ({ ...r, at: local(sub.timezone, new Date(r.logged_at)) })).filter((r) => r.at.date === date).slice(-100);
 
@@ -29,6 +33,6 @@ export async function dropLine(db, sub, date, late, key, now = new Date()) {
     if (existing) return line(existing);
     return late < 5 ? null : OPEN;
   }
-  must(await db.from('episodes').upsert({ user_id: sub.user_id, date, ...out.result, created_at: now.toISOString() }, { onConflict: 'user_id,date' }));
+  must(await db.from('episodes').upsert({ user_id: sub.user_id, date, ...out.result, deleted: false, created_at: now.toISOString() }, { onConflict: 'user_id,date' }));
   return line(out.result);
 }

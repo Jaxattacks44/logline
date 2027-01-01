@@ -124,11 +124,16 @@ test('the server wraps December, then the year, one story per run', async () => 
   assert.equal(tables.shows[0].recap, 'A year.');
 });
 
-test('a deleted episode is not rewritten by the server or carried into backups', async () => {
+test('deleting after the drop keeps an episode off; deleting before it does not', async () => {
   const saved = [];
-  const gone = { date: '2026-12-30', title: '', body: '', created_at: '2026-12-30T05:00:00Z', deleted: true };
-  assert.match(await dropLine(fakeDb({ episodes: [gone], logs: [log] }, saved), who, '2026-12-30', 0, 'k', now), /deleted/);
+  const gone = { date: '2026-12-30', title: '', body: '', created_at: '2026-12-30T08:30:00Z', deleted: true }; // 19:30, after the drop
+  assert.match(await dropLine(fakeDb({ episodes: [gone], logs: [log] }, saved), who, '2026-12-30', 0, 'k', now), /off the air/);
   assert.equal(saved.length, 0);
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ choices: [{ message: { content: JSON.stringify({ title: 'BACK', genre_tag: 'G', body: 'B' }) } }] });
+  await dropLine(fakeDb({ episodes: [{ ...gone, created_at: '2026-12-30T00:00:00Z' }], logs: [log] }, saved), who, '2026-12-30', 0, 'k', now); // deleted at 11:00
+  globalThis.fetch = real;
+  assert.deepEqual([saved[0].title, saved[0].deleted], ['BACK', false]);
   assert.deepEqual(recap([gone], '2026-12-31'), []);
   assert.equal(makeBackup({ logs: [], episodes: [gone], series: [], shows: [] }, '').episodes.length, 0);
 });

@@ -435,8 +435,10 @@ async function dropCheck() {
   if (S.demo || busy || dropping) return;
   const now = new Date(), t = today();
   const passed = now >= at(now, S.settings.drop);
+  // Deleting an episode before its drop doesn't cancel the drop; deleting it afterwards does.
+  const settled = (d) => S.data.episodes.some((e) => e.date === d && (!e.deleted || Date.parse(e.created_at) >= at(fromKey(d), S.settings.drop)));
   let missing = [...new Set(logsFor('').map((l) => l.date))]
-    .filter((d) => (d < t || (d === t && passed)) && !S.data.episodes.some((e) => e.date === d)).sort().slice(-7);
+    .filter((d) => (d < t || (d === t && passed)) && !settled(d)).sort().slice(-7);
   if (!missing.length) return;
   const key = `${S.owner}:${missing.join()}`;
   if (key === dropped) return;
@@ -446,7 +448,7 @@ async function dropCheck() {
   dropping = true;
   await S.sync(); // it may already have been written elsewhere
   dropping = false;
-  missing = missing.filter((d) => !S.data.episodes.some((e) => e.date === d));
+  missing = missing.filter((d) => !settled(d));
   if (!missing.length) return;
   const ok = await run(async (data) => { for (const d of missing) if (data === S.data) await cutEpisode(d, data); });
   if (ok && missing.includes(t)) { toast('Tonight’s episode just dropped.'); }
@@ -485,8 +487,6 @@ function beat() {
   dropCheck().then(wrapCheck); tick();
 }
 
-const MOODS = [['😄', 'great'], ['🙂', 'fine'], ['😴', 'sleepy'], ['😤', 'stressed'], ['🤩', 'hyped'], ['🍜', 'hungry']];
-
 function logIt(content) {
   const input = $('#log');
   const when = new Date();
@@ -501,12 +501,6 @@ $('#composer').addEventListener('submit', (e) => {
   const content = $('#log').value.trim().slice(0, 140);
   if (content) logIt(content);
 });
-// One tap logs the mood, along with anything already typed.
-$('#moods').replaceChildren(...MOODS.map(([icon, word]) => h('button', { type: 'button', class: 'chip', onclick: () => {
-  const typed = $('#log').value.trim().slice(0, 130);
-  logIt(typed ? `${typed} ${icon}` : `feeling ${word} ${icon}`);
-  toast(`Logged ${icon}`);
-} }, `${icon} ${word}`)));
 $('#error button').addEventListener('click', () => { error = ''; render(); });
 document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => { view = b.dataset.view; window.scrollTo(0, 0); document.activeElement.blur(); render(); }));
 $('#demo').addEventListener('click', () => { openDay = null; S.setDemo(S.demo ? null : sampleYear()); toast(S.demo ? 'Sample 2026 loaded. Try Now, Series and Show.' : 'Back to your own tape.'); });

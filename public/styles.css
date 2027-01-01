@@ -92,4 +92,3 @@ nav button[aria-current=page]{color:var(--amber);border-top-color:var(--amber)}
 .filters select{flex:1;border:1px solid var(--line);border-radius:99px;background:var(--panel);padding:6px 10px;font-size:13px}
 .star[aria-pressed=true]{color:var(--amber);border-color:var(--amber)}
 .share .star{margin-right:auto;order:1}
-#moods .chip{font-size:12px;padding:8px 11px}
